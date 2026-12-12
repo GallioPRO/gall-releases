@@ -1,0 +1,50 @@
+# Rebuild the marketing site (gallio.pro) when a release is published.
+#
+# Stable tags in the Gallio source repo create a *draft* release here. Saving a
+# draft fires `release`/`created`, which must not rebuild the site. Publishing it
+# as a full release fires `release`/`released`, which is what we listen for.
+# `released` also fires when a release is published without being a draft, or
+# when a pre-release is promoted to a full release. It does not fire for
+# pre-releases, draft creation, or edits of the title or notes.
+#
+# This workflow only runs from the default branch of this repository.
+#
+# Requires the repository secret NETLIFY_BUILD_HOOK: a Netlify build hook URL
+# (Site configuration → Build & deploy → Continuous deployment → Build hooks)
+# created for the branch Netlify deploys to production. The hook starts a normal
+# production build and does not pass the version in; the site reads the latest
+# release from the GitHub API at build time.
+
+name: Rebuild website on release
+
+on:
+  release:
+    types: [released]
+
+permissions: {}
+
+concurrency:
+  group: netlify-rebuild
+  cancel-in-progress: false
+
+jobs:
+  trigger-netlify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger Netlify build hook
+        env:
+          NETLIFY_BUILD_HOOK: ${{ secrets.NETLIFY_BUILD_HOOK }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ -z "$NETLIFY_BUILD_HOOK" ]; then
+            echo "::error::The NETLIFY_BUILD_HOOK secret is not set on this repository."
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error \
+            --retry 3 --retry-all-errors --retry-delay 5 \
+            -X POST \
+            --data-urlencode "trigger_title=Release ${TAG} published in gall-releases" \
+            --get "$NETLIFY_BUILD_HOOK" \
+            -o /dev/null
+          echo "Triggered Netlify build for release ${TAG}."
